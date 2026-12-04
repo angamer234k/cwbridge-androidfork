@@ -33,6 +33,16 @@ class InvokeProtocolTest {
     }
 
     @Test
+    fun customSinkPayloadKeepsDotsInTheData() {
+        val parsed = InvokeProtocol.parseRequest("Info invoke|sink.send.PlayerJoined.server-1||req_124")
+
+        assertEquals("sink", parsed?.command)
+        assertEquals("send", parsed?.data1)
+        assertEquals("PlayerJoined.server-1", parsed?.data2)
+        assertEquals("req_124", parsed?.requestId)
+    }
+
+    @Test
     fun prioritiesFollowTheCatWebQueueOrder() {
         assertEquals(0, InvokeProtocol.priorityFor("save"))
         assertEquals(0, InvokeProtocol.priorityFor("load"))
