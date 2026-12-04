@@ -781,7 +781,30 @@ class InvokeEngine(
                             replyErr("sink", t.message ?: "sink failed")
                         }
                     }
-                    else -> replyErr("sink", "need sink or sink.test")
+                    "send" -> {
+                        if (data2.isBlank()) {
+                            replyErr("sink", "need sink.send.data")
+                            return
+                        }
+                        val domain = Store.DEFAULT_DOMAIN
+                        val rl = DatastoreRateLimit.checkAndConsume(context, domain, cost = 1)
+                        if (rl != null) {
+                            replyErr("sink", rl)
+                            return
+                        }
+                        try {
+                            val msg = withContext(Dispatchers.IO) {
+                                OffDeviceSink.sendCustom(context, data2)
+                            }
+                            pasteIntoGame("1")
+                            replyOk("sink", msg)
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (t: Throwable) {
+                            replyErr("sink", t.message ?: "sink failed")
+                        }
+                    }
+                    else -> replyErr("sink", "need sink, sink.test, or sink.send.data")
                 }
             }
 
