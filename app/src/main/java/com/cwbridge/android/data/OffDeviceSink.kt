@@ -88,6 +88,14 @@ object OffDeviceSink {
     fun test(context: Context): String =
         deliver(context.applicationContext, "test", mapOf("note" to "cwbridge sink test"))
 
+    /** Sends caller-provided text as a custom webhook event without touching the datastore. */
+    fun sendCustom(context: Context, data: String): String =
+        deliver(
+            context.applicationContext,
+            "custom",
+            mapOf("value" to data, "note" to "custom invoke payload"),
+        )
+
     private fun deliver(context: Context, event: String, fields: Map<String, String>): String {
         val hook = checkUrl(webhook(context), "webhook")
         val sheetUrl = checkUrl(sheet(context), "sheet")
