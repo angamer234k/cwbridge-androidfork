@@ -85,7 +85,7 @@ Source of truth: [`InvokeEngine.kt`](app/src/main/java/com/cwbridge/android/engi
 | **ai** | `ai.<prompt>` | Cost **2**. Uses AI settings from the web panel (model, system prompt, temperature, max tokens); pastes model text and may auto-Enter. |
 | **ai.models** | `ai.models` | Cost **1**. Pastes ids from the provider `GET /v1/models`. |
 | **ai.pricing** | `ai.pricing` or `ai.pricing.<model>` | Cost **1**. Pastes USD per 1M input/output. Provider prices when `/models` includes them, otherwise a public catalog match. |
-| **sink** | `sink` / `sink.test` | Off-device mirror. `sink` pastes `1` if a webhook or sheet is configured and enabled, else `0`. `sink.test` posts a test row (cost **1**). |
+| **sink** | `sink` / `sink.test` / `sink.send.<data>` | Off-device mirror. `sink` checks configuration; `sink.test` posts a test row; `sink.send.<data>` POSTs custom text as a `custom` event (cost **1**). |
 
 ### Input / UI
 
@@ -152,6 +152,15 @@ function doPost(e) {
 ```
 
 JSON fields: `source`, `event`, `time`, `domain`, `key`, `value`, `truncated`, `arg1`, `arg2`, `note`. Values longer than 24k characters are clipped.
+
+To send your own text without creating a datastore entry, use:
+
+```text
+invoke|sink.send.PlayerJoined||req_123
+invoke|sink.send.Score_1500||req_124
+```
+
+Everything after `sink.send.` is sent as the `value` in a JSON payload with `event: "custom"`. Dots and spaces in the data are preserved. Each send costs **1** request.
 
 ## Web server (control panel)
 
