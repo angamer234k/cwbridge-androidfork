@@ -1,0 +1,15 @@
+{
+  "id": "2026-12-07-ai-cancel-anr",
+  "minAppVersion": "2.15.0",
+  "maxAppVersion": null,
+  "message": "Emergency: AI cancel no longer ANRs the app. Cancel replies as cwbridge|err|ai|cancelled. Queue runs off the main thread; ACK waits are timed.",
+  "settings": {
+    "ai_timeout_sec": "90"
+  },
+  "aliases": {},
+  "blockCommands": [],
+  "flags": {
+    "ai_enabled": true
+  },
+  "services": []
+}

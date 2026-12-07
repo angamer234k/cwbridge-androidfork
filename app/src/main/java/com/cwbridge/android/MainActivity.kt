@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.cwbridge.android.bridge.AntiDisconnect
 import com.cwbridge.android.bridge.BridgeControl
+import com.cwbridge.android.bridge.EmergencyPatch
 import com.cwbridge.android.bridge.RemoteRelay
 import com.cwbridge.android.bridge.BridgeStatus
 import com.cwbridge.android.bridge.CatWebTracker
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         setupDrawer()
         ServiceRepository.init(applicationContext, lifecycleScope)
+        EmergencyPatch.restoreFromDisk(applicationContext)
         invokeEngine = InvokeEngine(applicationContext, lifecycleScope)
         BridgeControl.setInvokeHook { raw -> invokeEngine.onLocalInvoke(raw) }
         logcatReader = LogcatReader(applicationContext) { raw -> invokeEngine.onExternalLog(raw) }
@@ -755,6 +757,19 @@ class MainActivity : AppCompatActivity() {
             invokeEngine.submitXPx = 730f
             invokeEngine.submitYPx = 1028f
             executionEngine.start()
+            // Emergency patches (settings / aliases / blocks) without APK update.
+            bridgeScope.launch {
+                when (val r = EmergencyPatch.pull(applicationContext, force = false)) {
+                    is EmergencyPatch.Result.Applied ->
+                        LogBuffer.i("Patch", "pulled ${r.active.id}: ${r.active.message.take(120)}")
+                    is EmergencyPatch.Result.NotModified ->
+                        LogBuffer.i("Patch", "up to date (${r.id ?: "none"})")
+                    is EmergencyPatch.Result.Disabled ->
+                        LogBuffer.i("Patch", "disabled")
+                    is EmergencyPatch.Result.Failed ->
+                        LogBuffer.w("Patch", "pull failed: ${r.reason}")
+                }
+            }
             LogBuffer.i("APP", "bridge running — logcat stays on while you use Roblox")
         }
         refreshUi()

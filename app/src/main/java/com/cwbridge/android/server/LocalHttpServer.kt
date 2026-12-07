@@ -4,6 +4,7 @@ import android.content.Context
 import com.cwbridge.android.ShizukuShell
 import com.cwbridge.android.TapService
 import com.cwbridge.android.bridge.BridgeControl
+import com.cwbridge.android.bridge.EmergencyPatch
 import com.cwbridge.android.bridge.BridgeStatus
 import com.cwbridge.android.bridge.CatWebTracker
 import com.cwbridge.android.bridge.LogBuffer
@@ -253,6 +254,9 @@ class LocalHttpServer(
             path == "/favicon.ico" -> respond(out, 204, "", "image/x-icon")
 
             path == "/api/status" -> respond(out, 200, statusJson())
+            path == "/api/patch" && method == "GET" -> respond(out, 200, patchStatusJson())
+            path == "/api/patch/pull" && method == "POST" -> respond(out, 200, patchPullJson(body))
+            path == "/api/patch" && method == "POST" -> respond(out, 200, patchConfigJson(body))
             path == "/api/diagnose" -> respond(out, 200, diagnoseJson())
             path == "/api/domains" && method == "POST" -> respond(out, 200, openDomainsJson(body))
             path == "/api/auto-domain" && method == "GET" -> respond(out, 200, getAutoDomainJson())
@@ -458,6 +462,62 @@ class LocalHttpServer(
         val x = (jsonDouble(body, "urlBarX") ?: 50.0).toFloat()
         val y = (jsonDouble(body, "urlBarY") ?: 6.0).toFloat()
         return json(mapOf("message" to BridgeControl.openDomains(domains, x, y)))
+    }
+
+
+    private fun patchStatusJson(): String = json(EmergencyPatch.status(context))
+
+    private fun patchPullJson(body: String): String {
+        val force = try {
+            JsonParser.parseString(body).asJsonObject.get("force")?.asBoolean ?: false
+        } catch (_: Throwable) {
+            false
+        }
+        return try {
+            when (val r = runBlocking { EmergencyPatch.pull(context, force = force) }) {
+                is EmergencyPatch.Result.Applied -> json(
+                    mapOf(
+                        "ok" to true,
+                        "status" to "applied",
+                        "id" to r.active.id,
+                        "message" to r.active.message,
+                    ),
+                )
+                is EmergencyPatch.Result.NotModified -> json(
+                    mapOf(
+                        "ok" to true,
+                        "status" to "not_modified",
+                        "id" to (r.id ?: ""),
+                    ),
+                )
+                is EmergencyPatch.Result.Disabled -> json(
+                    mapOf("ok" to false, "status" to "disabled", "error" to "patch_enabled is false"),
+                )
+                is EmergencyPatch.Result.Failed -> json(
+                    mapOf("ok" to false, "status" to "failed", "error" to r.reason),
+                )
+            }
+        } catch (t: Throwable) {
+            json(mapOf("ok" to false, "error" to (t.message ?: "pull failed")))
+        }
+    }
+
+    private fun patchConfigJson(body: String): String {
+        return try {
+            val obj = JsonParser.parseString(body).asJsonObject
+            if (obj.has("enabled")) {
+                EmergencyPatch.setEnabled(context, obj.get("enabled").asBoolean)
+            }
+            if (obj.has("url")) {
+                val u = obj.get("url").asString?.trim().orEmpty()
+                if (u.isNotEmpty()) EmergencyPatch.setUrl(context, u)
+            }
+            val st = EmergencyPatch.status(context).toMutableMap()
+            st["ok"] = true
+            json(st)
+        } catch (t: Throwable) {
+            json(mapOf("ok" to false, "error" to (t.message ?: "config failed")))
+        }
     }
 
     private fun statusJson(): String {

@@ -33,6 +33,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import com.cwbridge.android.ShizukuShell
+import com.cwbridge.android.bridge.EmergencyPatch
 
 /**
  * Watches log lines for `invoke|request[.data1[.data2]]||reqId` and dispatches handlers.
@@ -296,7 +297,17 @@ class InvokeEngine(
             OffDeviceSink.onInvoke(context, request, data1, data2)
         } catch (_: Throwable) {
         }
-        when (request) {
+        // Emergency patch: aliases + blocks (no APK required).
+        val patch = EmergencyPatch.active()
+        var cmd = request.trim().lowercase()
+        if (patch != null) {
+            cmd = patch.resolveAlias(cmd)
+            if (patch.isBlocked(cmd)) {
+                replyErr(cmd, "blocked by emergency patch ${patch.id}")
+                return
+            }
+        }
+        when (cmd) {
             "save" -> {
                 // save.<key>.<value>[.<domain.rbx>]
                 if (data1.isEmpty()) {
@@ -711,6 +722,10 @@ class InvokeEngine(
   }
 
             "ai" -> {
+                if (EmergencyPatch.active()?.flag("ai_enabled", true) == false) {
+                    replyErr("ai", "disabled by emergency patch")
+                    return
+                }
                 val head = data1.lowercase()
                 if (head == "models" || head == "pricing" || head == "price") {
                     dispatchAiMeta(head, data2)
