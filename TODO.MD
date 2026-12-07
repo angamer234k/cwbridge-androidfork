@@ -48,12 +48,11 @@
   Discord webhook URLs get a short message. invoke|sink / invoke|sink.test
 + ADVANCED AI — GET /v1/models in the panel and invoke|ai.models; USD per 1M via provider
   pricing or a public catalog (invoke|ai.pricing). System prompt, temperature, max tokens.
++ REMOTE CLIPBOARD — relay "clipboard" reads real device clipboard on main thread
++ REMOTE INVOKE — relay "invoke" feeds InvokeEngine via BridgeControl.submitLocalInvoke
+  (local_ REQID when none supplied; same path as web panel /api/invoke)
 
 ## STILL TO DO
-
-### Remote relay
-= REMOTE CLIPBOARD — relay "clipboard" command still returns stub ("use local web clipboard"),
-  not a real device clipboard read (local web panel /api path already works)
 
 ### Windows helper
 - REAL-DEVICE TEST — GUI not yet run by a human against a plugged-in phone (self-test only)
