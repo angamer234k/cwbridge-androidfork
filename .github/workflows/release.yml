@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Check web panel (WebUi.kt)
         run: node scripts/check-webui.js
@@ -85,20 +87,11 @@ jobs:
           echo "app_ver=${APP_VER}" >> "$GITHUB_OUTPUT"
           echo "helper_ver=${HELPER_VER}" >> "$GITHUB_OUTPUT"
 
-          cat > dist/RELEASE_BODY.md << EOF
-          ## CWBridge ${TAG}
-
-          Built from \`main\` at this tag.
-
-          | APK | versionName |
-          |-----|-------------|
-          | \`cwbridge-android-debug.apk\` | ${APP_VER} |
-          | \`cwbridge-helper-debug.apk\` | ${HELPER_VER} |
-
-          Auto-generated commit notes are attached below. Edit this release on GitHub if you want a longer changelog.
-          EOF
-          # strip the leading spaces from the heredoc indent
-          sed -i 's/^          //' dist/RELEASE_BODY.md
+          chmod +x scripts/release-notes.sh
+          # Full history for range detection (tags must be present)
+          git fetch --tags --force 2>/dev/null || true
+          scripts/release-notes.sh "$TAG" "$APP_VER" "$HELPER_VER" > dist/RELEASE_BODY.md
+          echo "----- RELEASE_BODY.md -----"
           cat dist/RELEASE_BODY.md
 
       - name: Upload workflow artifacts
@@ -116,6 +109,6 @@ jobs:
           files: |
             dist/cwbridge-android-debug.apk
             dist/cwbridge-helper-debug.apk
-          generate_release_notes: true
+          generate_release_notes: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
