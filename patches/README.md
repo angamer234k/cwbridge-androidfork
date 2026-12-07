@@ -34,6 +34,9 @@ https://raw.githubusercontent.com/angamer234k/cwbridge-androidfork/main/patches/
 
 ## Rules
 
+- Requires the in-app switch **Allow telemetry and optional emergency patches?** (Server → Privacy). Off by default.
+- Same consent gates optional crash-log telemetry (stored on-device; upload endpoint TBD).
+
 - Not arbitrary code execution — only the keys above.
 - Version gate: skipped when app version is outside `min`/`max`.
 - Auto-pull on bridge start when `patch_enabled` is true (default).

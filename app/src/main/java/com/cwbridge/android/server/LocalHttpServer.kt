@@ -5,6 +5,7 @@ import com.cwbridge.android.ShizukuShell
 import com.cwbridge.android.TapService
 import com.cwbridge.android.bridge.BridgeControl
 import com.cwbridge.android.bridge.EmergencyPatch
+import com.cwbridge.android.bridge.PrivacyConsent
 import com.cwbridge.android.bridge.BridgeStatus
 import com.cwbridge.android.bridge.CatWebTracker
 import com.cwbridge.android.bridge.LogBuffer
@@ -505,8 +506,13 @@ class LocalHttpServer(
     private fun patchConfigJson(body: String): String {
         return try {
             val obj = JsonParser.parseString(body).asJsonObject
-            if (obj.has("enabled")) {
-                EmergencyPatch.setEnabled(context, obj.get("enabled").asBoolean)
+            if (obj.has("enabled") || obj.has("consent")) {
+                val on = when {
+                    obj.has("consent") -> obj.get("consent").asBoolean
+                    else -> obj.get("enabled").asBoolean
+                }
+                PrivacyConsent.setGranted(context, on)
+                EmergencyPatch.setEnabled(context, on)
             }
             if (obj.has("url")) {
                 val u = obj.get("url").asString?.trim().orEmpty()

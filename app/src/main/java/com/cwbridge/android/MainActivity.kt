@@ -24,6 +24,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.cwbridge.android.bridge.AntiDisconnect
 import com.cwbridge.android.bridge.BridgeControl
 import com.cwbridge.android.bridge.EmergencyPatch
+import com.cwbridge.android.bridge.PrivacyConsent
+import com.cwbridge.android.bridge.Telemetry
 import com.cwbridge.android.bridge.RemoteRelay
 import com.cwbridge.android.bridge.BridgeStatus
 import com.cwbridge.android.bridge.CatWebTracker
@@ -90,6 +92,7 @@ class MainActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         setupDrawer()
         ServiceRepository.init(applicationContext, lifecycleScope)
+        Telemetry.installCrashHook(applicationContext)
         EmergencyPatch.restoreFromDisk(applicationContext)
         invokeEngine = InvokeEngine(applicationContext, lifecycleScope)
         BridgeControl.setInvokeHook { raw -> invokeEngine.onLocalInvoke(raw) }
@@ -979,6 +982,66 @@ class MainActivity : AppCompatActivity() {
         binding.btnRegenPassword.setOnClickListener { regenerateServerPassword() }
         binding.btnServerQuota.setOnClickListener { setDefaultDomainQuota() }
         binding.btnRemoteToggle.setOnClickListener { toggleRemotePair() }
+        binding.switchTelemetryPatches.isChecked = PrivacyConsent.isGranted(applicationContext)
+        binding.switchTelemetryPatches.setOnCheckedChangeListener { _, checked ->
+            PrivacyConsent.setGranted(applicationContext, checked)
+            val pending = Telemetry.pendingCrashCount(applicationContext)
+            binding.telemetryPatchesHint.text = if (checked) {
+                "On. Emergency patches can pull from GitHub on bridge start. " +
+                    "Crashes are saved on-device" +
+                    (if (pending > 0) " ($pending pending)." else ".") +
+                    " No gameplay data is collected."
+            } else {
+                "Off by default. When on: the app may pull small emergency fix packs from GitHub " +
+                    "(settings/aliases only — no APK install) and may upload crash reports if something dies. " +
+                    "No gameplay data."
+            }
+            Toast.makeText(
+                this,
+                if (checked) "Telemetry + emergency patches enabled" else "Telemetry + emergency patches disabled",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        // Fire once so hint matches current state without a toast.
+        val granted = PrivacyConsent.isGranted(applicationContext)
+        binding.telemetryPatchesHint.text = if (granted) {
+            val pending = Telemetry.pendingCrashCount(applicationContext)
+            "On. Emergency patches can pull from GitHub on bridge start. " +
+                "Crashes are saved on-device" +
+                (if (pending > 0) " ($pending pending)." else ".") +
+                " No gameplay data is collected."
+        } else {
+            "Off by default. When on: the app may pull small emergency fix packs from GitHub " +
+                "(settings/aliases only — no APK install) and may upload crash reports if something dies. " +
+                "No gameplay data."
+        }
+        binding.btnPullPatch.setOnClickListener {
+            if (!PrivacyConsent.isGranted(applicationContext)) {
+                Toast.makeText(this, "Enable the privacy switch first", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            Toast.makeText(this, "Pulling emergency patch…", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                when (val r = EmergencyPatch.pull(applicationContext, force = true)) {
+                    is EmergencyPatch.Result.Applied ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Patch applied: ${r.active.id}",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    is EmergencyPatch.Result.NotModified ->
+                        Toast.makeText(this@MainActivity, "Already up to date", Toast.LENGTH_SHORT).show()
+                    is EmergencyPatch.Result.Disabled ->
+                        Toast.makeText(this@MainActivity, "Patches disabled", Toast.LENGTH_SHORT).show()
+                    is EmergencyPatch.Result.Failed ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Patch failed: ${r.reason}",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                }
+            }
+        }
         binding.btnCopyDashboard.setOnClickListener {
             val url = dashboardUrl()
             if (url != null) {

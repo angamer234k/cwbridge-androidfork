@@ -81,11 +81,16 @@ object EmergencyPatch {
         .build()
     private val serviceGson by lazy { ServiceConverters().gson }
 
-    fun isEnabled(context: Context): Boolean =
-        UserFileStore.getBool(context, KEY_ENABLED, true)
+    fun isEnabled(context: Context): Boolean {
+        // Requires explicit privacy consent (telemetry + emergency patches).
+        if (!PrivacyConsent.isGranted(context)) return false
+        return UserFileStore.getBool(context, KEY_ENABLED, true)
+    }
 
     fun setEnabled(context: Context, on: Boolean) {
         UserFileStore.putBool(context, KEY_ENABLED, on)
+        // Turning patches on from API also implies consent.
+        if (on) PrivacyConsent.setGranted(context, true)
     }
 
     fun url(context: Context): String =
@@ -101,6 +106,7 @@ object EmergencyPatch {
     fun status(context: Context): Map<String, Any?> {
         val a = activeRef.get()
         return mapOf(
+            "consent" to PrivacyConsent.isGranted(context),
             "enabled" to isEnabled(context),
             "url" to url(context),
             "lastId" to (a?.id ?: UserFileStore.getSetting(context, KEY_LAST_ID, "")),
