@@ -295,6 +295,7 @@ td{padding:12px 10px}
     <button type="button" class="nav-item" data-page="store" onclick="showPage('store')"><span class="ms sm">database</span> Store</button>
     <button type="button" class="nav-item" data-page="console" onclick="showPage('console')"><span class="ms sm">terminal</span> Console</button>
     <button type="button" class="nav-item" data-page="settings" onclick="showPage('settings')"><span class="ms sm">settings</span> Settings</button>
+    <button type="button" class="nav-item" data-page="privacy" onclick="showPage('privacy')"><span class="ms sm">shield_lock</span> Privacy</button>
     <button type="button" class="nav-item" data-page="about" onclick="showPage('about')"><span class="ms sm">info</span> About</button>
   </nav>
   <button type="button" class="ghost" style="width:100%;margin-top:8px" onclick="logout()"><span class="ms sm">lock</span> Lock</button>
@@ -701,6 +702,40 @@ td{padding:12px 10px}
     <div id="updateCheckStatus" class="hint" style="margin-top:10px" aria-live="polite">Checking update settings…</div>
   </div>
 </div>
+<div class="page" data-page="privacy">
+  <div class="card" id="sec-privacy">
+    <h2><span class="ms sm">shield_lock</span> Privacy & data</h2>
+    <p class="hint">Manage the same privacy consent used by the Android app. This controls optional crash telemetry and emergency patch downloads. Consent is off by default.</p>
+    <div class="row" style="align-items:flex-start">
+      <label style="display:flex;align-items:center;gap:10px;flex:1;min-width:220px">
+        <input type="checkbox" id="privacyConsent" onchange="savePrivacy()" style="width:auto;min-height:0">
+        <span><strong>Allow telemetry and emergency patches</strong><br><span class="hint">Opt in to locally saved crash reports and declarative emergency patches. No gameplay data is collected.</span></span>
+      </label>
+      <span id="privacyState" class="chip IDLE">Loading…</span>
+    </div>
+    <div class="field" style="margin-top:16px">
+      <label for="privacyPatchUrl">Emergency patch manifest URL</label>
+      <input id="privacyPatchUrl" type="url" inputmode="url" placeholder="https://raw.githubusercontent.com/…">
+      <p class="hint" style="margin-top:6px">Only settings, aliases, command blocks, feature flags, and optional service definitions are applied. This does not install APKs or execute arbitrary code.</p>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" onclick="savePrivacy()"><span class="ms sm">save</span> Save privacy settings</button>
+      <button type="button" class="ghost" onclick="pullPrivacyPatch()"><span class="ms sm">download</span> Pull emergency patch now</button>
+      <button type="button" class="ghost" onclick="loadPrivacy()"><span class="ms sm">refresh</span> Refresh</button>
+    </div>
+    <div id="privacyMsg" class="msg" aria-live="polite"></div>
+  </div>
+  <div class="card">
+    <h2><span class="ms sm">fact_check</span> Privacy status</h2>
+    <ul class="about-list">
+      <li><span class="k">Consent</span><span class="v" id="privacyConsentStatus">—</span></li>
+      <li><span class="k">Emergency patches</span><span class="v" id="privacyPatchStatus">—</span></li>
+      <li><span class="k">Last applied patch</span><span class="v" id="privacyLastPatch">—</span></li>
+      <li><span class="k">Last patch message</span><span class="v" id="privacyLastMessage">—</span></li>
+    </ul>
+    <p class="hint" style="margin-top:12px">Crash reports are currently stored on-device when consent is enabled. Network upload is not implemented unless a report endpoint is configured in a future version.</p>
+  </div>
+</div>
 <div class="page" data-page="about">
   <div class="card" id="sec-about">
     <h2><span class="ms sm">info</span> About</h2>
@@ -740,14 +775,53 @@ function D(id){ return document.getElementById(id); }
 function showPage(name){
   document.querySelectorAll('.page').forEach(function(p){ p.classList.toggle('active', p.getAttribute('data-page')===name); });
   document.querySelectorAll('.nav-item').forEach(function(a){ a.classList.toggle('active', a.getAttribute('data-page')===name); });
-  var meta={overview:['Overview','Your CWBridge system at a glance.'],control:['Control','Operate and inspect the connected Android device.'],domains:['Domains','Registered domains, limits, and stored data.'],services:['Services','Build and manage event-driven automations.'],store:['Store','Manage datastore entries and integrations.'],console:['Console','Inspect structured logs and runtime activity.'],settings:['Settings','Configure dashboard preferences and app updates.'],about:['About','Version, device, and project information.']};
+  var meta={overview:['Overview','Your CWBridge system at a glance.'],control:['Control','Operate and inspect the connected Android device.'],domains:['Domains','Registered domains, limits, and stored data.'],services:['Services','Build and manage event-driven automations.'],store:['Store','Manage datastore entries and integrations.'],console:['Console','Inspect structured logs and runtime activity.'],settings:['Settings','Configure dashboard preferences and app updates.'],privacy:['Privacy','Manage consent, telemetry, and emergency patches.'],about:['About','Version, device, and project information.']};
   var chosen=meta[name]||[name,''];
   var pt=D('pageTitle'); if(pt) pt.textContent=chosen[0];
   var ph=D('pageHeading'); if(ph) ph.textContent=chosen[0];
   var ps=D('pageSubheading'); if(ps) ps.textContent=chosen[1];
   var pe=D('pageEyebrow'); if(pe) pe.textContent='CWBRIDGE / '+String(name).toUpperCase();
   try{ localStorage.setItem('cw_page', name); }catch(e){}
+  if(name==='privacy') loadPrivacy();
   if(window.innerWidth<820){ var sb=D('sidebar'); if(sb) sb.classList.remove('open'); }
+}
+async function loadPrivacy(){
+  try{
+    var j=await api('/api/patch');
+    var consent=D('privacyConsent'), url=D('privacyPatchUrl');
+    if(consent) consent.checked=!!j.consent;
+    if(url) url.value=j.url||'';
+    var state=D('privacyState');
+    if(state){ state.textContent=j.consent?'Enabled':'Off'; state.className='chip '+(j.consent?'ACTIVE':'IDLE'); }
+    if(D('privacyConsentStatus')) D('privacyConsentStatus').textContent=j.consent?'Granted':'Not granted';
+    if(D('privacyPatchStatus')) D('privacyPatchStatus').textContent=j.enabled?'Enabled':'Disabled';
+    if(D('privacyLastPatch')) D('privacyLastPatch').textContent=j.lastId||'Never';
+    if(D('privacyLastMessage')) D('privacyLastMessage').textContent=j.message||'—';
+    if(D('privacyMsg')) D('privacyMsg').textContent='';
+  }catch(e){ if(D('privacyMsg')) msg('privacyMsg',e.message||String(e),'err'); }
+}
+async function savePrivacy(){
+  var consent=!!(D('privacyConsent')&&D('privacyConsent').checked);
+  var url=(D('privacyPatchUrl')&&D('privacyPatchUrl').value||'').trim();
+  try{
+    var j=await post('/api/patch',{consent:consent,url:url});
+    if(j.error||j.ok===false) throw new Error(j.error||'Could not save privacy settings');
+    if(D('privacyMsg')) msg('privacyMsg',consent?'Privacy consent enabled':'Privacy consent disabled','good');
+    await loadPrivacy();
+  }catch(e){ if(D('privacyMsg')) msg('privacyMsg',e.message||String(e),'err'); }
+}
+async function pullPrivacyPatch(){
+  if(!(D('privacyConsent')&&D('privacyConsent').checked)){
+    if(D('privacyMsg')) msg('privacyMsg','Enable privacy consent before pulling a patch','err');
+    return;
+  }
+  try{
+    var j=await post('/api/patch/pull',{force:true});
+    if(j.error||j.ok===false) throw new Error(j.error||'Patch pull failed');
+    var message=j.status==='applied'?'Applied patch '+(j.id||''):(j.status==='not_modified'?'Already up to date':'Patch request completed');
+    if(D('privacyMsg')) msg('privacyMsg',message,'good');
+    await loadPrivacy();
+  }catch(e){ if(D('privacyMsg')) msg('privacyMsg',e.message||String(e),'err'); }
 }
 var UPDATE_CHECK_TIMER = null;
 var UPDATE_CHECK_BUSY = false;

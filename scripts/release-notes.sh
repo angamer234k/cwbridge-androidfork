@@ -49,7 +49,9 @@ classify() {
   low="$(printf '%s' "$s" | tr '[:upper:]' '[:lower:]')"
   body="$(capitalize "$(strip_prefix "$s")")"
 
-  if printf '%s' "$low" | grep -qE '^(feat|add)([:( ]|$)'; then
+  if printf '%s' "$low" | grep -qiE 'privacy tab|privacy page'; then
+    CHANGED+=("$body")
+  elif printf '%s' "$low" | grep -qE '^(feat|add)([:( ]|$)'; then
     ADDED+=("$body")
   elif printf '%s' "$low" | grep -qE '^(remove|delete|drop|revert)([:( ]|$)'; then
     REMOVED+=("$body")
@@ -139,6 +141,12 @@ if [ "${#CHANGED[@]}" -gt 0 ]; then
   seen_clip=0
   for i in "${CHANGED[@]}"; do
     ilow="$(printf '%s' "$i" | tr '[:upper:]' '[:lower:]')"
+    if printf '%s' "$ilow" | grep -qiE 'privacy tab|privacy page'; then
+      echo "- 🟦 Restored the Privacy tab in the web dashboard"
+      echo "  - 🟦 Consent toggle and emergency-patch manifest URL"
+      echo "  - 🟦 Patch status, last result, and manual pull action"
+      continue
+    fi
     if printf '%s' "$ilow" | grep -qiE 'standalonecoroutine|ai cancel|anr'; then
       if [ "$seen_ai" -eq 0 ]; then
         echo "- 🟦 Fixed \`StandaloneCoroutine was cancelled\` / AI cancel ANR"
