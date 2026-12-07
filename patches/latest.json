@@ -1,5 +1,5 @@
 {
-  "id": "2026-12-07-ai-cancel-anr",
+  "id": "2026-12-07-ai-cancel-anr-bump-ver",
   "minAppVersion": "2.15.0",
   "maxAppVersion": "2.999.0",
   "message": "Emergency: AI cancel no longer ANRs the app. Cancel replies as cwbridge|err|ai|cancelled. Queue runs off the main thread; ACK waits are timed.",
