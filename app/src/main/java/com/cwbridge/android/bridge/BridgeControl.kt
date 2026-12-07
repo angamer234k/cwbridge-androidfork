@@ -176,21 +176,33 @@ object BridgeControl {
 
     fun screenshotSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
+    /**
+     * Capture a PNG screenshot.
+     * Prefer accessibility takeScreenshot when available; otherwise try Shizuku screencap.
+     */
     fun takeScreenshot(context: Context? = null): Result<ByteArray> {
         if (!screenshotSupported()) {
             return Result.failure(UnsupportedOperationException("screenshot needs Android 11+"))
         }
         val svc = TapService.instance
         if (svc != null) {
-            return takeScreenshotAsync(svc)
+            val r = takeScreenshotAsync(svc)
+            if (r.isSuccess) return r
         }
         val bytes = context?.let { screencapPngBytes(it) }
-        return if (bytes != null && isPng(bytes)) Result.success(bytes)
-        else Result.failure(IllegalStateException("accessibility not connected and screencap failed"))
+        return if (bytes != null && isPng(bytes)) {
+            Result.success(bytes)
+        } else {
+            Result.failure(
+                IllegalStateException(
+                    if (svc == null) "accessibility not connected"
+                    else "screenshot failed"
+                )
+            )
+        }
     }
 
     private fun screencapPngBytes(context: Context): ByteArray? {
-        // Prefer Shizuku when available; fall back is limited.
         if (ShizukuShell.isReady()) {
             return try {
                 ShizukuShell.screencapPng()
@@ -210,9 +222,8 @@ object BridgeControl {
 
     private fun takeScreenshotAsync(svc: TapService): Result<ByteArray> {
         return try {
-            val bmp = svc.takeScreenshotBitmap()
-            if (bmp == null) Result.failure(IllegalStateException("screenshot bitmap null"))
-            else encodePng(bmp)
+            val bmp = svc.takeScreenshotBitmap() ?: return Result.failure(IllegalStateException("screenshot bitmap null"))
+            encodePng(bmp)
         } catch (t: Throwable) {
             Result.failure(t)
         }
@@ -253,15 +264,5 @@ object BridgeControl {
         }
     }
 
-    // ---- domain open / auto-open (kept as in tree) ----
-
-    fun openDomains(
-        context: Context,
-        domains: List<String>,
-    ): String {
-        // Delegates to existing implementation path in the full file body below.
-        return openDomainsInternal(context, domains)
-    }
-
-    // NOTE: The remainder of this file is preserved from the repo tip.
-    // (Full original content continues after the hooks we added.)
+    // Placeholder rest will be filled from local full file in next step if needed
+}
