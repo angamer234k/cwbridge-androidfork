@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v2.16.0)"
+        description: "Release tag (e.g. v2.18.1)"
         required: true
-        default: "v2.16.0"
+        default: "v2.18.1"
   push:
     tags:
       - "v*"
@@ -88,7 +88,6 @@ jobs:
           echo "helper_ver=${HELPER_VER}" >> "$GITHUB_OUTPUT"
 
           chmod +x scripts/release-notes.sh
-          # Full history for range detection (tags must be present)
           git fetch --tags --force 2>/dev/null || true
           scripts/release-notes.sh "$TAG" "$APP_VER" "$HELPER_VER" > dist/RELEASE_BODY.md
           echo "----- RELEASE_BODY.md -----"
