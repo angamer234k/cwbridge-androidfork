@@ -49,7 +49,9 @@ classify() {
   low="$(printf '%s' "$s" | tr '[:upper:]' '[:lower:]')"
   body="$(capitalize "$(strip_prefix "$s")")"
 
-  if printf '%s' "$low" | grep -qE '^(feat|add)([:( ]|$)'; then
+  if printf '%s' "$low" | grep -qiE 'privacy tab|privacy page'; then
+    CHANGED+=("$body")
+  elif printf '%s' "$low" | grep -qE '^(feat|add)([:( ]|$)'; then
     ADDED+=("$body")
   elif printf '%s' "$low" | grep -qE '^(remove|delete|drop|revert)([:( ]|$)'; then
     REMOVED+=("$body")
