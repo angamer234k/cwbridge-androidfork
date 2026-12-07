@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         setupDrawer()
         ServiceRepository.init(applicationContext, lifecycleScope)
         invokeEngine = InvokeEngine(applicationContext, lifecycleScope)
+        BridgeControl.setInvokeHook { raw -> invokeEngine.onLocalInvoke(raw) }
         logcatReader = LogcatReader(applicationContext) { raw -> invokeEngine.onExternalLog(raw) }
         ensureOverlayPermission()
         OverlayService.start(this)
@@ -141,6 +142,7 @@ class MainActivity : AppCompatActivity() {
         }
         AntiDisconnect.stop()
         localServer?.stop()
+        BridgeControl.setInvokeHook(null)
         invokeEngine.stop()
         executionEngine.stop()
         LogBuffer.removeListener(logListener)
