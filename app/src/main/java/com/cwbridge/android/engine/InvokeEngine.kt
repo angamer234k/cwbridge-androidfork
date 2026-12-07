@@ -23,6 +23,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -103,7 +106,8 @@ class InvokeEngine(
     fun start() {
         if (!running.compareAndSet(false, true)) return
         LogBuffer.addListener(listener)
-        workerJob = scope.launch(Dispatchers.Main) { runQueue() }
+        // Default (not Main): paste/ACK waits must never block the UI thread or we ANR.
+        workerJob = scope.launch(Dispatchers.Default) { runQueue() }
         LogBuffer.i("Invoke", "engine on — watching for invoke| requests with REQID")
         LogBuffer.i(
             "Invoke",
@@ -234,19 +238,36 @@ class InvokeEngine(
             activeRequest = active
             LogBuffer.i("Invoke", "starting id=${queued.requestId} command=${queued.command}")
             try {
+                var cancelled = false
                 try {
                     dispatch(queued.command, queued.data1, queued.data2)
                 } catch (cancel: CancellationException) {
-                    throw cancel
+                    // Never surface "StandaloneCoroutine was cancelled" — short stable token.
+                    if (active.reply == null) replyErr(queued.command, "cancelled")
+                    cancelled = true
                 } catch (t: Throwable) {
-                    replyErr(queued.command, t.message ?: t::class.java.simpleName)
+                    if (t is CancellationException) {
+                        if (active.reply == null) replyErr(queued.command, "cancelled")
+                        cancelled = true
+                    } else {
+                        replyErr(queued.command, t.message ?: t::class.java.simpleName)
+                    }
                 }
 
                 if (queued.requiresAck && !active.delivered) {
                     val reply = active.reply ?: RequestReply(true, "ok")
-                    pasteIntoGame(reply.body, success = reply.ok)
+                    try {
+                        pasteIntoGame(reply.body, success = reply.ok)
+                    } catch (cancel: CancellationException) {
+                        // Best-effort deliver; do not stick the queue on a second cancel.
+                        LogBuffer.w("Invoke", "paste cancelled id=${queued.requestId}")
+                    }
                 }
                 LogBuffer.i("Invoke", "request released id=${queued.requestId}")
+                if (cancelled) {
+                    // Propagate so the worker job can exit cleanly when the engine is stopped.
+                    throw CancellationException("cancelled")
+                }
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (t: Throwable) {
@@ -901,8 +922,12 @@ class InvokeEngine(
         active.pendingAck = ack
 
         if (svc == null && !ShizukuShell.isReady()) {
-            LogBuffer.e("Invoke", "cannot deliver id=${active.queued.requestId}: no TapService/Shizuku; queue paused")
-            ack.await()
+            LogBuffer.e(
+                "Invoke",
+                "cannot deliver id=${active.queued.requestId}: no TapService/Shizuku; releasing after timeout",
+            )
+            // Never block forever — that ran on the queue worker and caused ANRs.
+            withTimeoutOrNull(ackTimeoutMs) { ack.await() }
             markDelivered()
             return
         }
@@ -965,29 +990,71 @@ class InvokeEngine(
             }
         }
 
-        if (ack.isCompleted && ack.await()) {
+        if (ack.isCompleted && ack.getCompleted()) {
             markDelivered()
             return
         }
         LogBuffer.e(
             "Invoke",
-            "UNCONFIRMED id=${active.queued.requestId}; queue paused until a matching ACK arrives",
+            "UNCONFIRMED id=${active.queued.requestId}; waiting up to ${ackTimeoutMs}ms more for ACK",
         )
-        // A late ACK still releases the queue; otherwise the operator can stop the bridge.
-        ack.await()
+        // Timed wait only — infinite await on the queue worker caused "CWBridge isn't responding".
+        val late = withTimeoutOrNull(ackTimeoutMs) { ack.await() } == true
+        if (!late) {
+            LogBuffer.w(
+                "Invoke",
+                "ACK never arrived for id=${active.queued.requestId}; releasing queue so the bridge stays alive",
+            )
+        }
         markDelivered()
     }
 
+    /** Clipboard must be touched on the main thread on several OEM builds. */
     private fun setClipboard(text: String) {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("cwbridge", text))
+        fun write() {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("cwbridge", text))
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            write()
+            return
+        }
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var err: Throwable? = null
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try {
+                write()
+            } catch (t: Throwable) {
+                err = t
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        err?.let { throw it }
     }
 
     private fun getClipboard(): String? {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = cm.primaryClip ?: return null
-        if (clip.itemCount < 1) return null
-        return clip.getItemAt(0).coerceToText(context)?.toString()
+        fun read(): String? {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip ?: return null
+            if (clip.itemCount < 1) return null
+            return clip.getItemAt(0).coerceToText(context)?.toString()
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            return read()
+        }
+        val holder = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        val latch = java.util.concurrent.CountDownLatch(1)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try {
+                holder.set(read())
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+        return holder.get()
     }
 
 
@@ -1065,7 +1132,16 @@ class InvokeEngine(
      * style "chat" → POST {base}/v1/chat/completions
      * style "responses" → POST {base}/v1/responses
      */
-    private fun callLlm(
+    /**
+     * OpenAI-compatible call (cancellable).
+     * style "chat" → POST {base}/v1/chat/completions
+     * style "responses" → POST {base}/v1/responses
+     *
+     * Uses OkHttp Call.cancel() when the parent coroutine is cancelled so a stopped
+     * bridge does not leave a stuck HTTP thread, and so we do not surface
+     * "StandaloneCoroutine was cancelled" via a late Throwable path.
+     */
+    private suspend fun callLlm(
         baseUrl: String,
         token: String,
         model: String,
@@ -1124,28 +1200,70 @@ class InvokeEngine(
             .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
             .callTimeout((sec + 15).toLong(), java.util.concurrent.TimeUnit.SECONDS)
             .build()
-        try {
-            client.newCall(req).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                val brief = body.take(180).replace('\n', ' ')
-                error("HTTP ${resp.code}: $brief")
+        val call = client.newCall(req)
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation {
+                try {
+                    call.cancel()
+                } catch (_: Throwable) {
+                }
             }
-            val obj = JSONObject(body)
-            return if (useResponses) {
-                extractResponsesText(obj)
-            } else {
-                obj.getJSONArray("choices")
-                    .getJSONObject(0)
-                    .getJSONObject("message")
-                    .getString("content")
-                    .trim()
+            // Blocking execute stays on the IO dispatcher of the caller (withContext).
+            try {
+                call.execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val brief = body.take(180).replace('\n', ' ')
+                        if (cont.isActive) {
+                            cont.resumeWithException(
+                                IllegalStateException("HTTP ${resp.code}: $brief"),
+                            )
+                        }
+                        return@suspendCancellableCoroutine
+                    }
+                    val obj = JSONObject(body)
+                    val text = if (useResponses) {
+                        extractResponsesText(obj)
+                    } else {
+                        obj.getJSONArray("choices")
+                            .getJSONObject(0)
+                            .getJSONObject("message")
+                            .getString("content")
+                            .trim()
+                    }
+                    if (cont.isActive) cont.resume(text)
+                }
+            } catch (e: java.net.SocketTimeoutException) {
+                if (cont.isActive) {
+                    cont.resumeWithException(
+                        IllegalStateException(
+                            "AI timeout after ${sec}s — raise ai_timeout_sec (15-300) in settings",
+                        ),
+                    )
+                }
+            } catch (e: java.io.IOException) {
+                // Includes cancel() → "Canceled" and InterruptedIOException.
+                if (cont.isActive) {
+                    if (call.isCanceled()) {
+                        cont.resumeWithException(CancellationException("cancelled"))
+                    } else {
+                        val msg = e.message ?: e.javaClass.simpleName
+                        if (msg.contains("timeout", ignoreCase = true) ||
+                            e is java.io.InterruptedIOException
+                        ) {
+                            cont.resumeWithException(
+                                IllegalStateException(
+                                    "AI timeout after ${sec}s — raise ai_timeout_sec (15-300) in settings",
+                                ),
+                            )
+                        } else {
+                            cont.resumeWithException(IllegalStateException(msg))
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                if (cont.isActive) cont.resumeWithException(e)
             }
-            }
-        } catch (e: java.net.SocketTimeoutException) {
-            error("AI timeout after ${sec}s — raise ai_timeout_sec (15-300) in settings")
-        } catch (e: java.io.InterruptedIOException) {
-            error("AI timeout after ${sec}s — raise ai_timeout_sec (15-300) in settings")
         }
     }
 
